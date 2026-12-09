@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Momentum-Light
 // @namespace    https://github.com/corentinpoisson44-collab/Momentum-Light
-// @version      0.19.0
+// @version      0.19.1
 // @description  Augmente la Timeline JIRA (Plans / Advanced Roadmaps) — progression sur les Epics (SP done/total enfants), chiffrage SP centré sur les barres de tickets, chip de vélocité moyenne des 5 derniers sprints (calculée via le Sprint Report comme dans l'UI Backlog), indicateur sur chaque chip de sprint (actif : progression fait/engagé issue du Sprint Report, teinté par engagement vs vélocité moyenne ; futur : charge planifiée vs vélocité moyenne), macro-estimation T-Shirt (XS/S/M/L/XL → SP) avec badge discret sur la barre d'Epic, projection de fin de sprint et indicateur de sur/sous-cadrage dans le tooltip, menu « How-to » guidé qui surligne chaque feature au premier lancement, toggle « Vue PM / Vue Business » qui remplace les overlays de chiffrage par la date d'atterrissage (duedate) de chaque Epic, recoloration ternaire 🟢🟡🔴 (On Track / At Risk / Off Track / Livré) de chaque barre d'Epic en Vue Business calculée à partir de la duedate, de la projection vélocité et de la confidence, surcharge du menu Export → Image (.png) qui capture la Timeline au format natif (via html2canvas) avec tous les overlays Momentum-Light visibles dessus, variante d'export business-friendly (en Vue Business) qui ajoute une bande titre + légende des couleurs de statut au-dessus de la Timeline capturée, et indicateur « On Hold » qui grise la barre d'une Epic en pause (désaturée + badge ⏸) en Vue Business, transversalement au statut d'atterrissage, et entrée « Copier pour PowerPoint » dans le menu Export qui place dans le presse-papier un visuel Disco → Build (une couleur par Epic, discovery en clair, build en plein, échéance, releases et ligne du jour) prêt à coller dans un slide, et entrée « Copier le tableau pour PowerPoint » qui copie un tableau éditable des Epics (Sujet / Macro Sizing / Date de démarrage / Date de finalisation UAT).
 // @author       corentinpoisson44
 // @match        https://*.atlassian.net/*
@@ -6067,17 +6067,33 @@
 
           // Label column
           drawPhaseDot(ctx, px + 8, mid, compact ? 5 : 6, c, r.phase);
+          // Delivered Epic: title struck through with a thin, semi-transparent
+          // line so it stays readable.
+          const strike = (text, x, baseline, size) => {
+            if (r.phase !== 'done') return;
+            const sy = baseline - size * 0.3;
+            ctx.strokeStyle = hexA(INK, 0.6);
+            ctx.lineWidth = 1.25;
+            ctx.beginPath();
+            ctx.moveTo(x - 1, sy);
+            ctx.lineTo(x + ctx.measureText(text).width + 1, sy);
+            ctx.stroke();
+          };
           if (compact) {
             ctx.fillStyle = INK;
             ctx.font = font(14, 700);
-            ctx.fillText(ellipsize(ctx, r.name, LABEL_W - 40), px + 24, mid - 1);
+            const title = ellipsize(ctx, r.name, LABEL_W - 40);
+            ctx.fillText(title, px + 24, mid - 1);
+            strike(title, px + 24, mid - 1, 14);
             ctx.fillStyle = INK_FAINT;
             ctx.font = font(10.5, 400);
             ctx.fillText(r.key, px + 24, mid + 13);
           } else {
             ctx.fillStyle = INK;
             ctx.font = font(15, 700);
-            ctx.fillText(ellipsize(ctx, r.name, LABEL_W - 40), px + 24, mid - 2);
+            const title = ellipsize(ctx, r.name, LABEL_W - 40);
+            ctx.fillText(title, px + 24, mid - 2);
+            strike(title, px + 24, mid - 2, 15);
             ctx.fillStyle = INK_FAINT;
             ctx.font = font(11.5, 400);
             ctx.fillText(r.key, px + 24, mid + 15);
