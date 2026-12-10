@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Momentum-Light
 // @namespace    https://github.com/corentinpoisson44-collab/Momentum-Light
-// @version      0.19.1
+// @version      0.19.2
 // @description  Augmente la Timeline JIRA (Plans / Advanced Roadmaps) — progression sur les Epics (SP done/total enfants), chiffrage SP centré sur les barres de tickets, chip de vélocité moyenne des 5 derniers sprints (calculée via le Sprint Report comme dans l'UI Backlog), indicateur sur chaque chip de sprint (actif : progression fait/engagé issue du Sprint Report, teinté par engagement vs vélocité moyenne ; futur : charge planifiée vs vélocité moyenne), macro-estimation T-Shirt (XS/S/M/L/XL → SP) avec badge discret sur la barre d'Epic, projection de fin de sprint et indicateur de sur/sous-cadrage dans le tooltip, menu « How-to » guidé qui surligne chaque feature au premier lancement, toggle « Vue PM / Vue Business » qui remplace les overlays de chiffrage par la date d'atterrissage (duedate) de chaque Epic, recoloration ternaire 🟢🟡🔴 (On Track / At Risk / Off Track / Livré) de chaque barre d'Epic en Vue Business calculée à partir de la duedate, de la projection vélocité et de la confidence, surcharge du menu Export → Image (.png) qui capture la Timeline au format natif (via html2canvas) avec tous les overlays Momentum-Light visibles dessus, variante d'export business-friendly (en Vue Business) qui ajoute une bande titre + légende des couleurs de statut au-dessus de la Timeline capturée, et indicateur « On Hold » qui grise la barre d'une Epic en pause (désaturée + badge ⏸) en Vue Business, transversalement au statut d'atterrissage, et entrée « Copier pour PowerPoint » dans le menu Export qui place dans le presse-papier un visuel Disco → Build (une couleur par Epic, discovery en clair, build en plein, échéance, releases et ligne du jour) prêt à coller dans un slide, et entrée « Copier le tableau pour PowerPoint » qui copie un tableau éditable des Epics (Sujet / Macro Sizing / Date de démarrage / Date de finalisation UAT).
 // @author       corentinpoisson44
 // @match        https://*.atlassian.net/*
@@ -6148,7 +6148,11 @@
             if (ctx.measureText(lbl).width + 12 > room) lbl = delivered ? '✓' : `${weeks} sem`;
             if (ctx.measureText(lbl).width + 8 < room) {
               ctx.fillStyle = delivered ? INK : '#FFFFFF';
-              ctx.fillText(lbl, tx0, mid + barFont / 3);
+              // « ✓ Livré » sits at the right end of the (visible) bar.
+              const tx = delivered
+                ? Math.min(x0 + w, xR) - 12 - ctx.measureText(lbl).width
+                : tx0;
+              ctx.fillText(lbl, tx, mid + barFont / 3);
             }
           }
           ctx.restore();
