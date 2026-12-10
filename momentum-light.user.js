@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Momentum-Light
 // @namespace    https://github.com/corentinpoisson44-collab/Momentum-Light
-// @version      0.18.0
+// @version      0.19.2
 // @description  Augmente la Timeline JIRA (Plans / Advanced Roadmaps) — progression sur les Epics (SP done/total enfants), chiffrage SP centré sur les barres de tickets, chip de vélocité moyenne des 5 derniers sprints (calculée via le Sprint Report comme dans l'UI Backlog), indicateur sur chaque chip de sprint (actif : progression fait/engagé issue du Sprint Report, teinté par engagement vs vélocité moyenne ; futur : charge planifiée vs vélocité moyenne), macro-estimation T-Shirt (XS/S/M/L/XL → SP) avec badge discret sur la barre d'Epic, projection de fin de sprint et indicateur de sur/sous-cadrage dans le tooltip, menu « How-to » guidé qui surligne chaque feature au premier lancement, toggle « Vue PM / Vue Business » qui remplace les overlays de chiffrage par la date d'atterrissage (duedate) de chaque Epic, recoloration ternaire 🟢🟡🔴 (On Track / At Risk / Off Track / Livré) de chaque barre d'Epic en Vue Business calculée à partir de la duedate, de la projection vélocité et de la confidence, surcharge du menu Export → Image (.png) qui capture la Timeline au format natif (via html2canvas) avec tous les overlays Momentum-Light visibles dessus, variante d'export business-friendly (en Vue Business) qui ajoute une bande titre + légende des couleurs de statut au-dessus de la Timeline capturée, et indicateur « On Hold » qui grise la barre d'une Epic en pause (désaturée + badge ⏸) en Vue Business, transversalement au statut d'atterrissage, et entrée « Copier pour PowerPoint » dans le menu Export qui place dans le presse-papier un visuel Disco → Build (une couleur par Epic, discovery en clair, build en plein, échéance, releases et ligne du jour) prêt à coller dans un slide, et entrée « Copier le tableau pour PowerPoint » qui copie un tableau éditable des Epics (Sujet / Macro Sizing / Date de démarrage / Date de finalisation UAT).
 // @author       corentinpoisson44
 // @match        https://*.atlassian.net/*
@@ -5353,14 +5353,18 @@
     // ---- Epic phase (status marker) ----------------------------------------
     // The dot in front of each Epic title is filled according to where the
     // Epic stands: ○ À faire (OPEN / TO DO) · ◐ Discovery (DESIGN) · ● Build
-    // (IN PROGRESS, and anything further along). Resolved from the status NAME
-    // first, then from JIRA's statusCategory. Overrides (status name, any case
-    // → 'todo' | 'disco' | 'build'):
+    // (IN PROGRESS) · ✓ Livré (CLOSED / DONE / RESOLVED, i.e. JIRA's 'done'
+    // category — CANCELED excepted, it keeps the plain build dot). Delivered
+    // Epics also get a faded build bar labelled « ✓ Livré ». Resolved from the
+    // status NAME first, then from JIRA's statusCategory. Overrides (status
+    // name, any case → 'todo' | 'disco' | 'build' | 'done'):
     //   localStorage.setItem('momentum-light::ppt-status-map',
     //     JSON.stringify({ 'CADRAGE': 'disco', 'READY': 'todo' }))
     const PHASE_DISCO_RX = /\b(design|discovery|disco|cadrage|conception|exploration)\b/i;
     const PHASE_TODO_RX = /\b(open|to\s*do|backlog|new|ouvert[e]?|nouveau|nouvelle)\b|à\s+faire|a\s+faire/i;
     const PHASE_BUILD_RX = /\b(in\s+progress|build|en\s+cours)\b/i;
+    const PHASE_DONE_RX = /\b(closed|done|resolved|delivered|fermée?|résolue?|livrée?|terminée?)(?![a-zé])/i;
+    const PHASE_CANCEL_RX = /\b(cancel|annul|abandon)/i;
 
     function statusPhaseOverrides() {
       try {
@@ -5368,7 +5372,7 @@
         if (!raw || typeof raw !== 'object') return null;
         const out = {};
         for (const [k, v] of Object.entries(raw)) {
-          if (['todo', 'disco', 'build'].includes(v)) out[k.trim().toLowerCase()] = v;
+          if (['todo', 'disco', 'build', 'done'].includes(v)) out[k.trim().toLowerCase()] = v;
         }
         return out;
       } catch (_) {
@@ -5380,16 +5384,37 @@
       const name = (statusName || '').trim();
       const forced = overrides && overrides[name.toLowerCase()];
       if (forced) return forced;
+      const canceled = PHASE_CANCEL_RX.test(name);
+      if (!canceled && PHASE_DONE_RX.test(name)) return 'done';
       if (PHASE_DISCO_RX.test(name)) return 'disco';
       if (PHASE_BUILD_RX.test(name)) return 'build';
       if (PHASE_TODO_RX.test(name)) return 'todo';
       if (categoryKey === 'new') return 'todo';
-      if (categoryKey === 'indeterminate' || categoryKey === 'done') return 'build';
+      if (categoryKey === 'done') return canceled ? 'build' : 'done';
+      if (categoryKey === 'indeterminate') return 'build';
       return null;
     }
 
-    // ○ / ◐ / ● in the Epic colour; null phase → plain dot (unchanged look).
+    // ○ / ◐ / ● / ✓ in the Epic colour; null phase → plain dot (unchanged look).
     function drawPhaseDot(ctx, x, y, r, color, phase) {
+      if (phase === 'done') {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(x - r * 0.48, y + r * 0.02);
+        ctx.lineTo(x - r * 0.12, y + r * 0.38);
+        ctx.lineTo(x + r * 0.5, y - r * 0.36);
+        ctx.lineWidth = Math.max(1.5, r * 0.32);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+        ctx.lineJoin = 'miter';
+        return;
+      }
       if (phase === 'todo' || phase === 'disco') {
         ctx.beginPath();
         ctx.arc(x, y, r - 0.75, 0, Math.PI * 2);
@@ -5925,6 +5950,7 @@
         { label: 'Build', draw: (x, y) => { roundRect(ctx, x, y - 8, 30, 16, 8); ctx.fillStyle = PALETTE[0]; ctx.fill(); }, w: 30 },
         { label: 'Disco', draw: (x, y) => { roundRect(ctx, x, y - 8, 30, 16, 8); ctx.fillStyle = hexA(PALETTE[0], 0.16); ctx.fill(); ctx.setLineDash([4, 3]); ctx.strokeStyle = PALETTE[0]; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }, w: 30 },
         { sep: true },
+        { label: 'Livré', draw: (x, y) => drawPhaseDot(ctx, x + 6, y, 6, INK_SOFT, 'done'), w: 12 },
         { label: 'En build', draw: (x, y) => drawPhaseDot(ctx, x + 6, y, 6, INK_SOFT, 'build'), w: 12 },
         { label: 'En discovery', draw: (x, y) => drawPhaseDot(ctx, x + 6, y, 6, INK_SOFT, 'disco'), w: 12 },
         { label: 'À faire', draw: (x, y) => drawPhaseDot(ctx, x + 6, y, 6, INK_SOFT, 'todo'), w: 12 },
@@ -6041,17 +6067,33 @@
 
           // Label column
           drawPhaseDot(ctx, px + 8, mid, compact ? 5 : 6, c, r.phase);
+          // Delivered Epic: title struck through with a thin, semi-transparent
+          // line so it stays readable.
+          const strike = (text, x, baseline, size) => {
+            if (r.phase !== 'done') return;
+            const sy = baseline - size * 0.3;
+            ctx.strokeStyle = hexA(INK, 0.6);
+            ctx.lineWidth = 1.25;
+            ctx.beginPath();
+            ctx.moveTo(x - 1, sy);
+            ctx.lineTo(x + ctx.measureText(text).width + 1, sy);
+            ctx.stroke();
+          };
           if (compact) {
             ctx.fillStyle = INK;
             ctx.font = font(14, 700);
-            ctx.fillText(ellipsize(ctx, r.name, LABEL_W - 40), px + 24, mid - 1);
+            const title = ellipsize(ctx, r.name, LABEL_W - 40);
+            ctx.fillText(title, px + 24, mid - 1);
+            strike(title, px + 24, mid - 1, 14);
             ctx.fillStyle = INK_FAINT;
             ctx.font = font(10.5, 400);
             ctx.fillText(r.key, px + 24, mid + 13);
           } else {
             ctx.fillStyle = INK;
             ctx.font = font(15, 700);
-            ctx.fillText(ellipsize(ctx, r.name, LABEL_W - 40), px + 24, mid - 2);
+            const title = ellipsize(ctx, r.name, LABEL_W - 40);
+            ctx.fillText(title, px + 24, mid - 2);
+            strike(title, px + 24, mid - 2, 15);
             ctx.fillStyle = INK_FAINT;
             ctx.font = font(11.5, 400);
             ctx.fillText(r.key, px + 24, mid + 15);
@@ -6093,18 +6135,24 @@
             const x0 = X(r.build.a);
             const x1 = X(r.build.b + DAY);
             const w = Math.max(x1 - x0, BAR_H);
+            const delivered = r.phase === 'done';
             roundRect(ctx, x0, y, w, BAR_H, BAR_H / 2);
-            ctx.fillStyle = c;
+            // Delivered Epic: faded bar (still in its colour) + « ✓ Livré ».
+            ctx.fillStyle = delivered ? hexA(c, 0.32) : c;
             ctx.fill();
             const weeks = Math.max(1, Math.round((r.build.b - r.build.a + DAY) / (7 * DAY)));
             const tx0 = Math.max(x0, xL) + 12;
             const room = Math.min(x0 + w, xR) - tx0;
             ctx.font = font(barFont, 700);
-            let lbl = `${weeks} semaine${weeks > 1 ? 's' : ''}`;
-            if (ctx.measureText(lbl).width + 12 > room) lbl = `${weeks} sem`;
+            let lbl = delivered ? '✓ Livré' : `${weeks} semaine${weeks > 1 ? 's' : ''}`;
+            if (ctx.measureText(lbl).width + 12 > room) lbl = delivered ? '✓' : `${weeks} sem`;
             if (ctx.measureText(lbl).width + 8 < room) {
-              ctx.fillStyle = '#FFFFFF';
-              ctx.fillText(lbl, tx0, mid + barFont / 3);
+              ctx.fillStyle = delivered ? INK : '#FFFFFF';
+              // « ✓ Livré » sits at the right end of the (visible) bar.
+              const tx = delivered
+                ? Math.min(x0 + w, xR) - 12 - ctx.measureText(lbl).width
+                : tx0;
+              ctx.fillText(lbl, tx, mid + barFont / 3);
             }
           }
           ctx.restore();
